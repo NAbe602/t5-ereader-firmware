@@ -98,4 +98,4 @@ static const uint8_t LINE_SPACING_PCT[LINE_SPACING_LEVEL_COUNT] = {100, 110, 120
 #define PROGRESS_DIR   "/books/.progress"
 #define LINE_CACHE_DIR "/books/.linecache"
 #define SLEEP_IMAGES_DIR "/sleep"
-#define MAX_BOOKS      100
+#define MAX_BOOKS      512
