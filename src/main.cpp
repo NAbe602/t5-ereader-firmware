@@ -23,6 +23,9 @@
 #include <Preferences.h>
 #include <qrcode.h>
 #include <esp_sleep.h>
+#include <SD.h>
+#include <Wire.h>
+#include <driver/gpio.h>
 #include <esp_task_wdt.h>
 #include <driver/gpio.h>
 
@@ -514,6 +517,31 @@ static void enterDeepSleep(bool triggeredByButton) {
     }
     delay(50);  // Brief settle time (reduced since we're not flushing)
     
+    // ── Power-down sequence ─────────────────────────────────────────
+    // Mirrors the LilyGo demo that measures ~380uA in deep sleep
+    // (see LilyGo-EPD47 issue #144). The previous code skipped most of
+    // these steps, leaving peripherals powered during sleep.
+    display_power_off();   // epd_poweroff_all(): EPD rails fully off
+    touch_sleep();         // GT911 sleep command (was left scanning)
+    SD.end();              // unmount SD (sleep image already shown)
+    // Park the SD SPI lines: card deselected, clock/data low, and hold
+    // the RTC-capable pads so the levels survive deep sleep. Note the
+    // card's VCC is NOT switched on this board, so the card's own
+    // standby current remains — card choice still matters most.
+    pinMode(SD_CS, OUTPUT);   digitalWrite(SD_CS, HIGH);
+    pinMode(SD_SCLK, OUTPUT); digitalWrite(SD_SCLK, LOW);
+    pinMode(SD_MOSI, OUTPUT); digitalWrite(SD_MOSI, LOW);
+    pinMode(SD_MISO, INPUT_PULLDOWN);
+    // NOTE: do NOT gpio_hold_en() these pins — the hold survives the
+    // deep-sleep reboot and the SPI driver then cannot reclaim the
+    // pads, which breaks SD re-init on wake ("SD CARD ERROR").
+    Wire.end();            // I2C bus (GT911 / RTC) off
+    // RTC memory is unused (state lives in NVS), so let it power down.
+    // RTC_PERIPH stays AUTO: ext1 button wake needs it.
+    esp_sleep_pd_config(ESP_PD_DOMAIN_RTC_FAST_MEM, ESP_PD_OPTION_OFF);
+    esp_sleep_pd_config(ESP_PD_DOMAIN_RTC_SLOW_MEM, ESP_PD_OPTION_OFF);
+    Serial.end();
+
     // Hold GPIO pins in stable state before sleep
     gpio_pullup_en((gpio_num_t)BUTTON_PIN);
     gpio_pulldown_dis((gpio_num_t)BUTTON_PIN);
@@ -573,6 +601,12 @@ static bool canEnterLightSleep() {
 // ═══════════════════════════════════════════════════════════════════
 
 void setup() {
+    // Release GPIO holds a previous firmware may have latched during
+    // deep sleep (SD SPI pads) so the SPI driver can use them again.
+    gpio_hold_dis((gpio_num_t)SD_SCLK);
+    gpio_hold_dis((gpio_num_t)SD_MOSI);
+    gpio_hold_dis((gpio_num_t)SD_MISO);
+
     Serial.begin(115200);
     delay(500);
     Serial.println("\n=== T5 E-Reader Firmware (Portrait) ===");
@@ -651,6 +685,7 @@ void setup() {
     debug_trace_mark("setup:after_library_init");
     settings_init();
     debug_trace_mark("setup:after_settings_init");
+    display_set_jp_enabled(settings_get().jpFont);
     display_set_font(settings_get().fontSizeLevel, settings_get().serifFont);
     debug_trace_mark("setup:before_library_scan");
     books = library_scan();

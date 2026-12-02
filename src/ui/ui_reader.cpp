@@ -73,6 +73,7 @@ void ui_reader_draw(BookReader& reader, ReaderRefreshState& refresh) {
     int level = s.fontSizeLevel;
     if (level < 0) level = 0;
     if (level >= FONT_SIZE_LEVEL_COUNT) level = FONT_SIZE_LEVEL_COUNT - 1;
+    display_set_jp_enabled(s.jpFont);
     display_set_font(level, s.serifFont);
     debug_trace_mark("ui_reader_draw:after_set_font", String(level));
     int marginX = FONT_MARGIN_X_VALUES[level];

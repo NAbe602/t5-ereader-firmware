@@ -12,6 +12,13 @@ static bool _mounted = false;
 static const char* CACHE_PATH = "/books/.library_cache.json";
 static const char* CACHE_TMP_PATH = "/books/.library_cache.tmp";
 
+// Cache JSON for 303 Terada books measures ~42KB (measured 2026-12-02 from
+// the real EPUB metadata); ArduinoJson v6 needs that plus per-value slot
+// overhead (~69KB estimated), so 8KB could never hold it. 96KB covers the
+// 303 books with headroom. A full 512-book cache would need ~128KB —
+// raise this again if the library grows past ~400 books.
+static const size_t LIBRARY_CACHE_DOC_SIZE = 98304;
+
 static bool ensure_dir(const char* path, const char* label) {
     if (SD.exists(path)) {
         Serial.printf("Storage: %s ready: %s\n", label, path);
@@ -69,10 +76,13 @@ static std::vector<CacheEntry> loadCache() {
     File f = SD.open(CACHE_PATH, FILE_READ);
     if (!f) return cache;
 
-    DynamicJsonDocument doc(8192);
+    DynamicJsonDocument doc(LIBRARY_CACHE_DOC_SIZE);
     DeserializationError err = deserializeJson(doc, f);
     f.close();
-    if (err) return cache;
+    if (err) {
+        Serial.printf("Cache: load failed (%s) — rescanning all books\n", err.c_str());
+        return cache;
+    }
 
     JsonArray arr = doc.as<JsonArray>();
     for (JsonObject obj : arr) {
@@ -91,7 +101,7 @@ static std::vector<CacheEntry> loadCache() {
 }
 
 static void saveCache(const std::vector<CacheEntry>& cache) {
-    DynamicJsonDocument doc(8192);
+    DynamicJsonDocument doc(LIBRARY_CACHE_DOC_SIZE);
     JsonArray arr = doc.to<JsonArray>();
     for (const auto& e : cache) {
         JsonObject obj = arr.createNestedObject();
@@ -102,6 +112,9 @@ static void saveCache(const std::vector<CacheEntry>& cache) {
         obj["chapters"] = e.chapters;
         obj["hasCover"] = e.hasCover;
         obj["coverPath"] = e.coverPath;
+    }
+    if (doc.overflowed()) {
+        Serial.println("Cache: document overflowed — not all entries were saved");
     }
     String json;
     serializeJson(doc, json);

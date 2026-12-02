@@ -13,6 +13,7 @@ void settings_set_default() {
     _settings.fontSizeLevel   = 2;  // M (default)
     _settings.lineSpacingLevel = 2;
     _settings.serifFont       = false;
+    _settings.jpFont          = true;   // JP build: efont Japanese on by default
     _settings.sleepTimeoutMin = 5;
     _settings.refreshEveryPages = 4;
     _settings.wifiSSID        = WIFI_SSID;
@@ -50,6 +51,7 @@ void settings_init() {
     _settings.fontSizeLevel   = doc["fontSizeLevel"]   | -1;
     _settings.lineSpacingLevel = doc["lineSpacingLevel"] | 2;
     _settings.serifFont       = doc["serifFont"]       | false;
+    _settings.jpFont          = doc["jpFont"]          | true;
     _settings.sleepTimeoutMin = doc["sleepTimeoutMin"]  | 5;
     _settings.refreshEveryPages = doc["refreshEveryPages"] | 4;
     _settings.wifiSSID        = doc["wifiSSID"]         | WIFI_SSID;
@@ -92,6 +94,7 @@ void settings_save() {
     doc["fontSizeLevel"]   = _settings.fontSizeLevel;
     doc["lineSpacingLevel"] = _settings.lineSpacingLevel;
     doc["serifFont"]       = _settings.serifFont;
+    doc["jpFont"]          = _settings.jpFont;
     doc["sleepTimeoutMin"] = _settings.sleepTimeoutMin;
     doc["refreshEveryPages"] = _settings.refreshEveryPages;
     doc["wifiSSID"]        = _settings.wifiSSID;

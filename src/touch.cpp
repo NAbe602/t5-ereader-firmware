@@ -63,6 +63,12 @@ bool touch_init() {
     return true;
 }
 
+void touch_sleep() {
+    if (!_initialized) return;
+    _touch.sleep();
+    _initialized = false;
+}
+
 bool touch_read(TouchPoint &pt) {
     if (!_initialized) return false;
 

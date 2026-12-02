@@ -69,6 +69,7 @@ void BookReader::recalculateLayout() {
     int level = s.fontSizeLevel;
     if (level < 0) level = 0;
     if (level >= FONT_SIZE_LEVEL_COUNT) level = FONT_SIZE_LEVEL_COUNT - 1;
+    display_set_jp_enabled(s.jpFont);
     display_set_font(level, s.serifFont);
 
     // Margins follow font size, but leading is user-adjustable.
@@ -346,6 +347,116 @@ static void writeLine(File& f, std::vector<uint32_t>& offsets, const String& lin
     f.print('\n');
 }
 
+
+// ─── JP: UTF-8 / kinsoku helpers ─────────────────────────────────────
+static uint32_t jp_utf8_decode_at(const String& s, int pos, int& outLen) {
+    uint8_t c = (uint8_t)s[pos];
+    if (c < 0x80) { outLen = 1; return c; }
+    if (c < 0xE0) { outLen = 2; return ((c & 0x1F) << 6) | ((uint8_t)s[pos + 1] & 0x3F); }
+    if (c < 0xF0) { outLen = 3; return ((c & 0x0F) << 12) | (((uint8_t)s[pos + 1] & 0x3F) << 6) | ((uint8_t)s[pos + 2] & 0x3F); }
+    outLen = 4;
+    return ((c & 0x07) << 18) | (((uint8_t)s[pos + 1] & 0x3F) << 12) | (((uint8_t)s[pos + 2] & 0x3F) << 6) | ((uint8_t)s[pos + 3] & 0x3F);
+}
+
+static bool jp_cp_in_set(uint32_t cp, const char* utf8set) {
+    const uint8_t* p = (const uint8_t*)utf8set;
+    while (*p) {
+        uint32_t c; int n;
+        if (*p < 0x80)      { c = *p; n = 1; }
+        else if (*p < 0xE0) { c = *p & 0x1F; n = 2; }
+        else if (*p < 0xF0) { c = *p & 0x0F; n = 3; }
+        else                { c = *p & 0x07; n = 4; }
+        for (int i = 1; i < n; i++) c = (c << 6) | (p[i] & 0x3F);
+        p += n;
+        if (c == cp) return true;
+    }
+    return false;
+}
+
+// JIS X 4051 (horizontal): characters that must not start a line
+static bool jp_is_kinsoku_head(uint32_t cp) {
+    return jp_cp_in_set(cp, "、。，．！？：；・ーぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ々ゝゞヽヾ」』）〕］｝〉》】");
+}
+// Characters that must not end a line (opening brackets)
+static bool jp_is_kinsoku_tail(uint32_t cp) {
+    return jp_cp_in_set(cp, "「『（〔［｛〈《【");
+}
+
+// JP: wrap one paragraph character-by-character with kinsoku handling.
+// - Line-head kinsoku chars are hung onto the previous line (burasage).
+// - A trailing opening bracket is pushed to the next line (oidashi).
+void BookReader::wrapParagraphJp(const String& paragraph, File& f) {
+    struct CpEnt { uint32_t cp; int pos; int len; int width; };
+    std::vector<CpEnt> cps;
+    int plen = paragraph.length();
+    for (int i = 0; i < plen;) {
+        int clen;
+        uint32_t cp = jp_utf8_decode_at(paragraph, i, clen);
+        char buf[5] = {0};
+        memcpy(buf, paragraph.c_str() + i, clen < 4 ? clen : 4);
+        CpEnt e; e.cp = cp; e.pos = i; e.len = clen; e.width = display_text_width(buf);
+        cps.push_back(e);
+        i += clen;
+    }
+    if (cps.empty()) return;
+
+    String line;
+    int lineW = 0;
+    int lastStart = -1;      // byte offset of last char inside `line`
+    int lastW = 0;
+    uint32_t lastCp = 0;
+    String lastCh;
+
+    auto flush = [&]() {
+        writeLine(f, _lineOffsets, line);
+        _totalLines++;
+        line = ""; lineW = 0; lastStart = -1; lastW = 0; lastCp = 0; lastCh = "";
+    };
+
+    // Paragraph indent: one full-width space, except before opening brackets
+    if (!jp_is_kinsoku_tail(cps[0].cp) && cps[0].cp != 0x3000) {
+        line = "\u3000";
+        lineW = display_text_width("\u3000");
+    }
+    const int indentW = lineW;
+
+    size_t idx = 0;
+    while (idx < cps.size()) {
+        const CpEnt& e = cps[idx];
+        String ch = paragraph.substring(e.pos, e.pos + e.len);
+
+        // Skip spaces at the start of a line
+        if (e.cp == ' ' && lineW <= indentW) { idx++; continue; }
+
+        if (lineW > indentW && lineW + e.width > _maxLineWidth) {
+            if (jp_is_kinsoku_head(e.cp)) {
+                // Burasage: hang the kinsoku char on this line, then break
+                line += ch; lineW += e.width; idx++;
+                flush();
+                continue;
+            }
+            if (jp_is_kinsoku_tail(lastCp) && lineW - lastW > indentW) {
+                // Oidashi: move the trailing bracket to the next line
+                String tailCh = lastCh; int tailW = lastW; uint32_t tailCp = lastCp;
+                line = line.substring(0, lastStart);
+                flush();
+                line = tailCh; lineW = tailW;
+                lastStart = 0; lastW = tailW; lastCp = tailCp; lastCh = tailCh;
+                continue;  // reprocess current char on the new line
+            }
+            flush();
+            continue;  // reprocess current char on the new line
+        }
+
+        lastStart = line.length();
+        line += ch;
+        lineW += e.width;
+        lastW = e.width; lastCp = e.cp; lastCh = ch;
+        idx++;
+    }
+    if (line.length() > 0) flush();
+}
+
 void BookReader::wrapTextToFile(const String& text) {
     // Ensure cache directory exists
     if (!SD.exists(LINE_CACHE_DIR)) SD.mkdir(LINE_CACHE_DIR);
@@ -416,6 +527,13 @@ void BookReader::wrapTextToFile(const String& text) {
                 start = nl + 1;
                 continue;
             }
+        }
+
+        // JP: character-based wrapping with kinsoku rules
+        if (display_jp_mode()) {
+            wrapParagraphJp(paragraph, f);
+            start = nl + 1;
+            continue;
         }
 
         // Word-wrap the paragraph

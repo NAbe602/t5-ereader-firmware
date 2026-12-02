@@ -8,6 +8,7 @@ struct Settings {
     int   fontSizeLevel;    // 0=XS, 1=S, 2=M(default), 3=ML, 4=L, 5=XL, 6=XXL
     uint8_t lineSpacingLevel; // 0=Compact, 1=Normal, 2=Relaxed(default), 3=Spacious, 4=Extra
     bool  serifFont;        // false=sans(FiraSans), true=serif(NotoSerif)
+    bool  jpFont;           // true=Japanese efont mode (overrides serifFont)
     int   sleepTimeoutMin;  // minutes before deep sleep (default: 5)
     int   refreshEveryPages; // stronger cleanup cadence during reading
 

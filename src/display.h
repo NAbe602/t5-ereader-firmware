@@ -25,4 +25,6 @@ int  display_width();
 int  display_height();
 void display_set_font_size(int sizeLevel);        // 0-6: XS,S,M,ML,L,XL,XXL (legacy, sans only)
 void display_set_font(int sizeLevel, bool serif);  // 0-6 size level, serif/sans toggle
+void display_set_jp_enabled(bool on);   // JP: enable efont Japanese mode (setting)
+bool display_jp_mode();                 // JP: true while efont mode is active
 void display_power_off();             // ensure EPD power rail is off

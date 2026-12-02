@@ -1,5 +1,10 @@
 # T5 E-Reader
 
+> **日本語対応版**: このフォークは日本語表示 (efont、禁則処理、ルビ簡易表示、
+> 補完フォント等) を追加したものです。詳しくは [README_JP.md](README_JP.md) を
+> ご覧ください。ライセンスとクレジットは
+> [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) にまとめています。
+
 EPUB reader firmware for the LilyGo T5 4.7 inch ESP32-S3 e-paper board.
 
 [![PlatformIO](https://img.shields.io/badge/PlatformIO-ESP32--S3-orange)](https://platformio.org/)

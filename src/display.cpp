@@ -17,6 +17,61 @@
 #include "font_serif_ml.h"
 #include "font_serif_l.h"
 #include "miniz.h"
+// ─── JP: efont Japanese font ──────────────────────────────────────────
+// efontEnableJa.h MUST be included before efont.h, and efont.h must be
+// included from this translation unit only (it defines functions).
+// Ja full set: 10,835 glyphs (~368KB flash). For a smaller build swap in
+// efontEnableJaMini.h (4,107 glyphs, ~140KB) instead.
+#include "efontEnableJa.h"
+#include "efont.h"
+#include "efontSuppl.h"  // supplemental glyphs for efont-missing chars
+
+// JP mode state. When enabled via settings, display_set_font() switches
+// rendering to efont: fixed-width 16x16 dot glyphs, integer-scaled.
+static bool _jpEnabled = false;  // user setting (Settings.jpFont)
+static bool _jpMode = false;     // effective mode for the current font
+static int  _jpScale = 2;        // 1=16px, 2=32px, 3=48px cell
+static const int JP_CELL = 16;
+static const int JP_ASCENT = 14; // baseline position inside the cell (pre-scale)
+// Font size level (0..4) -> efont scale
+static const int JP_SCALE_FOR_LEVEL[5] = {1, 1, 2, 2, 3};
+
+void display_set_jp_enabled(bool on) { _jpEnabled = on; }
+bool display_jp_mode() { return _jpMode; }
+
+static int jp_char_width(uint32_t cp) {
+    return (cp < 0x100 ? 8 : 16) * _jpScale;  // efont rule: <U+0100 is half-width
+}
+
+// efontFontList[] is sorted, so binary search replaces efont's linear
+// getefontData() scan (up to ~10k comparisons per glyph).
+static bool getEfontDataFast(uint8_t* font, uint16_t cp) {
+    int count = (int)(sizeof(efontFontList) / sizeof(efontFontList[0]));
+    int lo = 0, hi = count - 1;
+    while (lo <= hi) {
+        int mid = (lo + hi) / 2;
+        uint16_t v = efontFontList[mid];
+        if (v == cp) { memcpy(font, efontFontData + (size_t)mid * 32, 32); return true; }
+        if (v < cp) lo = mid + 1; else hi = mid - 1;
+    }
+    memset(font, 0, 32);
+    return false;
+}
+
+// Supplemental glyphs (Noto Serif CJK JP renders) for codepoints that
+// efont Ja does not contain — mostly JIS X 0213 (level 3/4) kanji and
+// old-form characters that appear in Aozora Bunko texts.
+static bool getSupplDataFast(uint8_t* font, uint16_t cp) {
+    int count = (int)(sizeof(efontSupplList) / sizeof(efontSupplList[0]));
+    int lo = 0, hi = count - 1;
+    while (lo <= hi) {
+        int mid = (lo + hi) / 2;
+        uint16_t v = efontSupplList[mid];
+        if (v == cp) { memcpy(font, efontSupplData + (size_t)mid * 32, 32); return true; }
+        if (v < cp) lo = mid + 1; else hi = mid - 1;
+    }
+    return false;
+}
 // EPD whine mitigation: the epdiy I2S bus clock can produce an audible
 // whine.  Aggressive approaches (clock-gating I2S1, driving CKH/CKV LOW)
 // caused device lockups because those pins are shared with boot strapping.
@@ -212,6 +267,59 @@ static void draw_glyph(int* cursor_x, int cursor_y, uint32_t cp, uint8_t fg) {
     *cursor_x += glyph->advance_x;
 }
 
+// ─── JP glyph renderer (efont, portrait buffer) ─────────────────────
+// 1bpp 16x16 glyphs drawn with pset(); for missing glyphs the Aozora
+// gaiji marker ※ is drawn instead of a hollow box (efont returns an
+// all-zero bitmap for unlisted codepoints).
+static void draw_glyph_jp(int* cursor_x, int cursor_y, uint32_t cp, uint8_t fg) {
+    int wpx = (cp < 0x100) ? 8 : 16;
+    int cellW = wpx * _jpScale;
+    int cellH = JP_CELL * _jpScale;
+    int top = cursor_y - JP_ASCENT * _jpScale;  // cursor_y is the baseline
+
+    uint8_t bmp[32];
+    bool found = (cp <= 0xFFFF) && getEfontDataFast(bmp, (uint16_t)cp);
+    bool allZero = true;
+    if (found) {
+        for (int i = 0; i < 32; i++) if (bmp[i]) { allZero = false; break; }
+    }
+    bool missing = !found || (allZero && cp != 0x20 && cp != 0x3000);
+    if (missing && cp <= 0xFFFF && getSupplDataFast(bmp, (uint16_t)cp)) {
+        missing = false;  // covered by the supplemental glyph set
+    }
+    if (missing && getEfontDataFast(bmp, 0x203B)) {
+        // JP: render ※ (Aozora gaiji marker) in place of the missing glyph
+        missing = false;
+        if (wpx < 16) { wpx = 16; cellW = wpx * _jpScale; }
+    }
+
+    if (missing) {
+        int x0 = *cursor_x, y0 = top;
+        for (int x = 0; x < cellW; x++) {
+            pset(x0 + x, y0, fg);
+            pset(x0 + x, y0 + cellH - 1, fg);
+        }
+        for (int y = 0; y < cellH; y++) {
+            pset(x0, y0 + y, fg);
+            pset(x0 + cellW - 1, y0 + y, fg);
+        }
+    } else {
+        for (int row = 0; row < 16; row++) {
+            uint16_t bits = ((uint16_t)bmp[row * 2] << 8) | bmp[row * 2 + 1];
+            for (int col = 0; col < wpx; col++) {
+                if (bits & (0x8000 >> col)) {
+                    int px = *cursor_x + col * _jpScale;
+                    int py = top + row * _jpScale;
+                    for (int dy = 0; dy < _jpScale; dy++)
+                        for (int dx = 0; dx < _jpScale; dx++)
+                            pset(px + dx, py + dy, fg);
+                }
+            }
+        }
+    }
+    *cursor_x += cellW;
+}
+
 // ─── Public API ────────────────────────────────────────────────────
 
 void display_init() {
@@ -269,7 +377,8 @@ void display_draw_text(int x, int y, const char* text, uint8_t fg_color) {
     int cx = x;
     uint32_t cp;
     while ((cp = next_codepoint(&p)) != 0) {
-        draw_glyph(&cx, y, cp, fg_color);
+        if (_jpMode) draw_glyph_jp(&cx, y, cp, fg_color);
+        else         draw_glyph(&cx, y, cp, fg_color);
     }
 }
 
@@ -566,6 +675,13 @@ void display_update_mode(bool fullRefresh) {
 
 int display_text_width(const char* text) {
     if (!text || !*text) return 0;
+    if (_jpMode) {
+        int w = 0;
+        const uint8_t* p = (const uint8_t*)text;
+        uint32_t cp;
+        while ((cp = next_codepoint(&p)) != 0) w += jp_char_width(cp);
+        return w;
+    }
     int w = 0;
     const uint8_t* p = (const uint8_t*)text;
     uint32_t cp;
@@ -578,11 +694,11 @@ int display_text_width(const char* text) {
 }
 
 int display_font_height() {
-    return _font->advance_y;
+    return _jpMode ? JP_CELL * _jpScale : _font->advance_y;
 }
 
 int display_font_ascender() {
-    return _font->ascender;
+    return _jpMode ? JP_ASCENT * _jpScale : _font->ascender;
 }
 
 int display_width() {
@@ -602,6 +718,14 @@ void display_set_font_size(int sizeLevel) {
 void display_set_font(int sizeLevel, bool serif) {
     if (sizeLevel < 0) sizeLevel = 0;
     if (sizeLevel >= FONT_SIZE_COUNT) sizeLevel = FONT_SIZE_COUNT - 1;
+    // JP: efont mode overrides the GFXfont choice while enabled
+    _jpMode = _jpEnabled;
+    if (_jpMode) {
+        _jpScale = JP_SCALE_FOR_LEVEL[sizeLevel];
+        Serial.printf("Font set to JP efont level %d (scale=%d, cell=%dpx)\n",
+                      sizeLevel, _jpScale, JP_CELL * _jpScale);
+        return;
+    }
     const GFXfont* newFont = serif ? _serif_fonts[sizeLevel] : _sans_fonts[sizeLevel];
     if (newFont != _font) {
         _font = newFont;

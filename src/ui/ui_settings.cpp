@@ -71,7 +71,7 @@ void ui_settings_draw(bool& settingsFromLibrary) {
 
         // Font Family (serif/sans toggle)
         display_draw_text(labelX, y + FONT_H - 4, "Font Family", 0);
-        const char* familyLabel = s.serifFont ? "< Serif >" : "< Sans >";
+        const char* familyLabel = s.jpFont ? "< JP efont >" : (s.serifFont ? "< Serif >" : "< Sans >");
         int ffw = display_text_width(familyLabel);
         display_draw_text(W - MARGIN_X - ffw, y + FONT_H - 4, familyLabel, 3);
         display_draw_hline(MARGIN_X, y + SETTINGS_ROW_H - 4, W - MARGIN_X * 2, 12);
@@ -87,8 +87,9 @@ void ui_settings_draw(bool& settingsFromLibrary) {
         y += SETTINGS_ROW_H;
 
         // Font preview line in the selected font size + family
-        display_set_font(s.fontSizeLevel, s.serifFont);
-        const char* preview = "The quick brown fox jumps over the lazy dog";
+        display_set_jp_enabled(s.jpFont);
+                    display_set_font(s.fontSizeLevel, s.serifFont);
+        const char* preview = s.jpFont ? "\u65e5\u672c\u8a9e\u30c6\u30b9\u30c8:\u9752\u7a7a\u6587\u5eab\u3092\u8aad\u3080" : "The quick brown fox jumps over the lazy dog";
         display_draw_text(labelX, y + display_font_height() - 4, preview, 6);
         display_draw_hline(MARGIN_X, y + SETTINGS_ROW_H - 4, W - MARGIN_X * 2, 12);
         y += SETTINGS_ROW_H;
@@ -284,10 +285,14 @@ AppState ui_settings_touch(int x, int y, BookReader& reader, void (*enterSleepCb
                     } else {
                         s.fontSizeLevel = (s.fontSizeLevel + NUM_FONT_SIZES - 1) % NUM_FONT_SIZES;
                     }
+                    display_set_jp_enabled(s.jpFont);
                     display_set_font(s.fontSizeLevel, s.serifFont);
                     break;
-                case 1: // Font Family
-                    s.serifFont = !s.serifFont;
+                case 1: // Font Family: Sans -> Serif -> JP efont -> Sans
+                    if (s.jpFont) { s.jpFont = false; s.serifFont = false; }
+                    else if (s.serifFont) { s.serifFont = false; s.jpFont = true; }
+                    else { s.serifFont = true; }
+                    display_set_jp_enabled(s.jpFont);
                     display_set_font(s.fontSizeLevel, s.serifFont);
                     break;
                 case 2: // Line spacing

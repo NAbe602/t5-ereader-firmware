@@ -9,3 +9,4 @@ struct TouchPoint {
 
 bool touch_init();
 bool touch_read(TouchPoint &pt);
+void touch_sleep();  // GT911 sleep command (deep-sleep power saving)

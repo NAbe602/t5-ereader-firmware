@@ -2,6 +2,7 @@
 
 #include <Arduino.h>
 #include <vector>
+#include <SD.h>
 #include "epub.h"
 
 struct PageRange {
@@ -138,6 +139,7 @@ private:
     void updatePageLines();
     void paginateLines();
     void wrapTextToFile(const String& text);  // write wrapped lines to SD cache
+    void wrapParagraphJp(const String& paragraph, File& f);  // JP: char-based wrap + kinsoku
     String readLineFromCache(int lineIndex);   // read single line from SD cache
     void recordPageTurnTime();
     void notePageShown();

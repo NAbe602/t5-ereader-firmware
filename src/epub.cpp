@@ -731,6 +731,34 @@ String EpubParser::resolveRelativePath(const String& base, const String& relativ
     return result;
 }
 
+// JP: efont is BMP-only, so characters outside the BMP (4-byte UTF-8)
+// can never render. Substitute the ones that have a standard BMP
+// equivalent so the text reads normally, describe the one without an
+// equivalent in Aozora-style component notation, and turn any other
+// non-BMP character into U+203B (※, the Aozora gaiji marker) instead
+// of leaving a blank box. (Corpus check, Terada Torahiko 303 books:
+// only these four non-BMP characters occur.)
+static void jpSubstituteNonBmp(String& text) {
+    text.replace("\xF0\xA9\x9C\x99", "饒");          // U+29719 → 饒 (饒舌)
+    text.replace("\xF0\xA2\x8C\x9E", "廻");          // U+2231E → 廻 (身の廻り)
+    text.replace("\xF0\xAA\x98\x82", "齧");          // U+2A602 → 齧 (齧る)
+    text.replace("\xF0\xA5\xBF\xBB", "※（糸＋旨）");  // U+25FFB: no BMP equivalent
+    if (text.indexOf('\xF0') < 0) return;
+    String out;
+    out.reserve(text.length());
+    int i = 0, n = (int)text.length();
+    while (i < n) {
+        if ((unsigned char)text[i] >= 0xF0 && i + 3 < n) {
+            out += "※";
+            i += 4;
+        } else {
+            out += text[i];
+            i++;
+        }
+    }
+    text = out;
+}
+
 String EpubParser::getChapterText(int index) {
     if (index < 0 || index >= (int)_spine.size()) return "";
 
@@ -751,6 +779,7 @@ String EpubParser::getChapterText(int index) {
 
     String text = stripHtml((const char*)data, size);
     free(data);
+    jpSubstituteNonBmp(text);
 
     Serial.printf("EPUB: stripped to %d chars (heap: %d)\n",
                   (int)text.length(), (int)ESP.getFreeHeap());
@@ -1118,6 +1147,9 @@ String EpubParser::stripHtml(const char* html, size_t len) {
     bool inTag = false;
     bool inScript = false;
     bool inStyle = false;
+    bool inRp = false;  // JP: inside <rp>...</rp> (ruby parentheses, dropped)
+    bool tagClosing = false;  // JP: current tag is a closing tag (</...>)
+                               // (tagName never contains '/', so track it separately)
     bool collectingTag = false;
     bool isImgTag = false;     // only buffer tag content for img/image tags
     String tagName;
@@ -1142,6 +1174,7 @@ String EpubParser::stripHtml(const char* html, size_t len) {
             tagContent = "";
             collectingTag = true;
             isImgTag = false;
+            tagClosing = false;
             continue;
         }
 
@@ -1150,10 +1183,22 @@ String EpubParser::stripHtml(const char* html, size_t len) {
             collectingTag = false;
             tagName.toLowerCase();
 
+            // JP: ruby — turn <rt>text</rt> into [text] after the base text,
+            // and drop <rp>...</rp> contents (the parentheses themselves)
+            if (tagName == "rt")  result += tagClosing ? ']' : '[';
+            if (tagName == "rp")  inRp = !tagClosing;
+
             // Detect <img> and <image> tags — extract src and emit marker
-            if (tagName == "img" || tagName == "image") {
+            if (!tagClosing && (tagName == "img" || tagName == "image")) {
                 // Extract src="..." from buffered tag content
                 // Scan raw HTML from tag start to find src= or href= attribute
+                // JP: gaiji (external Kanji) images are 1em inline glyphs,
+                // not illustrations — replace with a marker character
+                // instead of emitting a full inline-image marker.
+                if (tagContent.indexOf("gaiji") >= 0) {
+                    result += "\u203b";  // ※
+                    continue;
+                }
                 String src;
                 extractImageAttr(tagContent, src);
                 if (src.length() > 0) {
@@ -1168,10 +1213,8 @@ String EpubParser::stripHtml(const char* html, size_t len) {
             }
 
             // Skip script/style content
-            if (tagName == "script") inScript = true;
-            if (tagName == "/script") inScript = false;
-            if (tagName == "style") inStyle = true;
-            if (tagName == "/style") inStyle = false;
+            if (tagName == "script") inScript = !tagClosing;
+            if (tagName == "style") inStyle = !tagClosing;
 
             // Block elements → newline
             if (isBlockTag(tagName)) {
@@ -1183,7 +1226,13 @@ String EpubParser::stripHtml(const char* html, size_t len) {
         }
 
         if (inTag) {
-            if (collectingTag && c != ' ' && c != '/' && c != '\n' && c != '\r') {
+            if (collectingTag && c == '/' && tagName.length() == 0) {
+                // JP fix: closing tag (</rt>, </rp>, ...) — the '/' used to
+                // end name collection here, so closing-tag names were lost
+                // and e.g. the ']' for ruby was never emitted. Keep
+                // collecting the name after the '/'.
+                tagClosing = true;
+            } else if (collectingTag && c != ' ' && c != '/' && c != '\n' && c != '\r') {
                 tagName += c;
             } else {
                 if (collectingTag) {
@@ -1202,6 +1251,7 @@ String EpubParser::stripHtml(const char* html, size_t len) {
         }
 
         if (inScript || inStyle) continue;
+        if (inRp) continue;  // JP: drop ruby parentheses content
 
         // Collapse whitespace
         if (c == '\r') continue;
