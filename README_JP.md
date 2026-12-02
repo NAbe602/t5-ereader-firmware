@@ -4,6 +4,7 @@ LILYGO [H716] T5-4.7inch S3 e-paper touch (V2.4) 用 EPUB リーダー
 `yetisoldier/t5-ereader-firmware` (v0.4.5) に、日本語表示対応を加えたものです。
 
 eBook Reader っぽくするためのケース(外装) は 3Dプリンタ用のデータが用意してあります
+
 Simple case for LilyGO T5 e-Paper 4.7" ESP32-S3 Board [H716] ; eBook version
 https://www.thingiverse.com/thing:7429803
 
