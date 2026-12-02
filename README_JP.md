@@ -88,7 +88,6 @@ LILYGO T5-4.7inch S3 (V2.4) 実機で確認済み:
 - ビルド時に取得されるライブラリ（LilyGo-EPD47 = GPLv3 他）を含む
   一覧は [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) を参照
 
-日本語化の変更部分: © 2026 （NAbe602）
 
 ## 謝辞
 
