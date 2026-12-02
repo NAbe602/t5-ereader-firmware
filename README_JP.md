@@ -36,10 +36,12 @@ https://www.thingiverse.com/thing:7429803
 ## 使い方
 
 1. このリポジトリを clone するか、ZIP を展開する
-2. VS Code でフォルダを開く（PlatformIO 拡張機能が必要）
-3. ビルド: `pio run -e lilygo-t5-47-s3`
+   ...そのままだと include/config.h は無くて、 config.h.example があります
+   config.h にしてビルドできるかどうか、試してみてください
+3. VS Code でフォルダを開く（PlatformIO 拡張機能が必要）
+4. ビルド: `pio run -e lilygo-t5-47-s3`
    書き込み: `pio run -e lilygo-t5-47-s3 -t upload`
-4. microSD の `/books` フォルダに `.epub` ファイルを入れ、本体に挿して起動する
+5. microSD の `/books` フォルダに `.epub` ファイルを入れ、本体に挿して起動する
 
 `include/config.h` は同梱済みです。Wi-Fi アップロード機能を使う場合だけ、
 自宅の SSID / パスワードに書き換えてください。
